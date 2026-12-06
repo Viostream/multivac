@@ -860,7 +860,7 @@ function renderEnvCell(d, env, isStale, diffUrl, redeployUrl, pendingRunId, appN
           <span class="spinner"></span>${deploying.ref}
         </a>
         ${prevVersion ? `<span class="meta">was ${prevVersion}</span>` : ""}
-        <span class="meta">building…</span>
+        <span class="meta">${env === "prod" ? "deploying…" : "building…"}</span>
       </td>`;
   }
 
