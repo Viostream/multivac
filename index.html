@@ -600,6 +600,17 @@ function ghPost(path, body) {
   });
 }
 
+// Compare version strings like v2026.22.4 > v2026.22.3
+// Returns true if a > b (ignoring pre-release suffix)
+function versionGt(a, b) {
+  const parse = v => v.replace(/-.*/, "").replace(/^v/, "").split(".").map(Number);
+  const [a1,a2,a3] = parse(a);
+  const [b1,b2,b3] = parse(b);
+  if (a1 !== b1) return a1 > b1;
+  if (a2 !== b2) return a2 > b2;
+  return a3 > b3;
+}
+
 function relativeTime(iso) {
   const diff = Math.floor((Date.now() - new Date(iso)) / 1000);
   if (diff < 60)    return `${diff}s ago`;
@@ -789,7 +800,7 @@ async function loadBranches() {
   }
 }
 
-function renderEnvCell(d, env, aheadCount, diffUrl, redeployUrl, pendingRunId, appName, workflow) {
+function renderEnvCell(d, env, isStale, diffUrl, redeployUrl, pendingRunId, appName, workflow) {
   const envLabel = env === "prod" ? "Prod" : "Dev";
 
   // Check if there's an active run for this app right now
@@ -837,11 +848,11 @@ function renderEnvCell(d, env, aheadCount, diffUrl, redeployUrl, pendingRunId, a
   if (!version) return `<td class="cell" data-env="${envLabel}"><span class="version-badge badge-none">no data</span></td>`;
 
   const isActive = ["in_progress","pending","waiting","queued"].includes(d.state);
-  const isBehind = env === "prod" && aheadCount > 0 && d.state === "success";
+  const isBehind = env === "prod" && isStale && d.state === "success";
   const bc       = isBehind ? "badge-stale" : badgeClass(d.state);
   const href     = d.log_url || `https://github.com/${REPO}/deployments/activity_log?environment=${env}`;
-  const ahead    = aheadCount > 0 ? `<span class="ahead-badge">+${aheadCount} behind main</span>` : "";
-  const diff     = diffUrl && aheadCount > 0
+  const ahead    = isBehind ? `<span class="ahead-badge">behind</span>` : "";
+  const diff     = diffUrl && isBehind
     ? `<a class="diff-link" href="${diffUrl}" target="_blank">view diff →</a>` : "";
   const spin     = isActive ? `<span class="spinner"></span>` : "";
 
@@ -912,13 +923,23 @@ async function load() {
   let rows = "";
   for (const { app, dev1, prod, pendingProd, pendingDev } of appData) {
     const redeploy = `https://github.com/${REPO}/actions/workflows/${app.workflow}`;
-    const appAhead = dev1 && prod && dev1.sha !== prod.sha
+
+    // Compare versions to determine if prod is stale
+    // Ignore pre-release versions (branch deploys) when checking if prod needs updating
+    const devVersion  = dev1?.version || window._tagMap?.[dev1?.sha7];
+    const prodVersion = prod?.version || window._tagMap?.[prod?.sha7];
+    const devIsRelease = devVersion && !devVersion.includes("-pre.");
+    const isStale = devIsRelease && prodVersion && devVersion !== prodVersion
+      ? versionGt(devVersion, prodVersion) : false;
+
+    // Still compute SHA diff for the diff link
+    const appAhead = dev1 && prod && dev1.sha !== prod.sha && isStale
       ? await aheadBy(prod.sha, dev1.sha) : 0;
     const appDiff = appAhead > 0 && dev1 && prod
       ? `https://github.com/${REPO}/compare/${prod.sha}...${dev1.sha}` : "";
     rows += `<tr><td class="app-name">${app.name}</td>`;
-    rows += renderEnvCell(dev1, "dev1", appAhead, appDiff, redeploy, null,        app.name, app.workflow);
-    rows += renderEnvCell(prod, "prod", appAhead, appDiff, redeploy, pendingProd, app.name, app.workflow);
+    rows += renderEnvCell(dev1, "dev1", false,    appDiff, redeploy, null,        app.name, app.workflow);
+    rows += renderEnvCell(prod, "prod", isStale,  appDiff, redeploy, pendingProd, app.name, app.workflow);
     rows += `</tr>`;
   }
 
