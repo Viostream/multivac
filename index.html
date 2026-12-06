@@ -805,6 +805,14 @@ function renderEnvCell(d, env, isStale, diffUrl, redeployUrl, pendingRunId, appN
 
   // Check if there's an active run for this app right now
   const active = window._activeRunMap?.[workflow];
+  // Check if this app was recently approved/dispatched and hasn't shown a deployment record yet
+  const deploying = window._deployingNow?.[workflow];
+  const deployingRecently = deploying && (Date.now() - deploying.since < 10 * 60 * 1000); // 10 min window
+  // Clear if we now have a deployment record that's newer than when we triggered
+  if (deploying && d?.when && new Date(d.when).getTime() > deploying.since) {
+    delete window._deployingNow[workflow];
+  }
+
   // Active run = waiting for approval only (in_progress shown via deployment record)
   const isTag = active?.ref?.match(/^v\d+\.\d+/);
   const isMain = active?.ref === "main";
@@ -839,6 +847,20 @@ function renderEnvCell(d, env, isStale, diffUrl, redeployUrl, pendingRunId, appN
           ⏳ ${version}
         </span>
         <span class="meta">waiting for approval</span>
+      </td>`;
+  }
+
+  // Recently triggered — show spinner while pipeline runs
+  if (deployingRecently && !deploying.cleared) {
+    const runUrl = `https://github.com/${REPO}/actions/workflows/${workflow}`;
+    const prevVersion = d ? (d.version || window._tagMap?.[d.sha7]) : null;
+    return `
+      <td class="cell" data-env="${envLabel}">
+        <a class="version-badge badge-pending" href="${runUrl}" target="_blank">
+          <span class="spinner"></span>${deploying.ref}
+        </a>
+        ${prevVersion ? `<span class="meta">was ${prevVersion}</span>` : ""}
+        <span class="meta">building…</span>
       </td>`;
   }
 
@@ -1362,6 +1384,14 @@ function showResults(results, statusEl, btn) {
   const values    = results.map(r => r.value || r.reason);
   const failed    = values.filter(v => !v.ok);
   const succeeded = values.filter(v => v.ok);
+
+  // Track dispatched/approved apps so we can show spinners immediately
+  window._deployingNow = window._deployingNow || {};
+  for (const v of succeeded) {
+    const app = APPS.find(a => a.name === v.app);
+    if (app) window._deployingNow[app.workflow] = { ref: _deployAction?.branch || _deployAction?.ref || "?", since: Date.now() };
+  }
+
   let html = "";
   if (succeeded.length) html += `<span class="ok">✓ ${succeeded.length} succeeded</span><br>`;
   if (failed.length)    html += failed.map(f => `<span class="err">✗ ${f.app}: ${f.err}</span>`).join("<br>");
