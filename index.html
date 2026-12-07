@@ -1395,7 +1395,7 @@ function showResults(results, statusEl, btn) {
     const app = APPS.find(a => a.name === v.app);
     if (app) window._deployingNow[app.workflow] = {
       ref:   _deployAction?.branch || _deployAction?.ref || "?",
-      env:   _deployAction?.env || (_deployAction?.type === "approve" ? _deployAction.env : "dev1"),
+      env:   _deployAction?.env || "dev1",
       since: Date.now(),
     };
   }
