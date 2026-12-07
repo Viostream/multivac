@@ -807,7 +807,7 @@ function renderEnvCell(d, env, isStale, diffUrl, redeployUrl, pendingRunId, appN
   const active = window._activeRunMap?.[workflow];
   // Check if this app was recently approved/dispatched and hasn't shown a deployment record yet
   const deploying = window._deployingNow?.[workflow];
-  const deployingRecently = deploying && (Date.now() - deploying.since < 10 * 60 * 1000); // 10 min window
+  const deployingRecently = deploying && (Date.now() - deploying.since < 10 * 60 * 1000) && (!deploying.env || deploying.env === env);
   // Clear if we now have a deployment record that's newer than when we triggered
   if (deploying && d?.when && new Date(d.when).getTime() > deploying.since) {
     delete window._deployingNow[workflow];
@@ -1278,7 +1278,7 @@ function selectRerun(branch) {
     grid.innerHTML = data.map(r => `<div class="app-item">${r.name.replace("Viostream.","").replace(".Service","").replace(".Web","")}</div>`).join("");
     el?.after(grid);
   }
-  _deployAction = { type: "rerun", branch };
+  _deployAction = { type: "rerun", branch, env: "dev1" };
   document.getElementById("deploy-modal-confirm").disabled = false;
   document.getElementById("deploy-modal-confirm").textContent = "Re-run";
 }
@@ -1326,7 +1326,7 @@ function selectBranch(branch) {
   const affectedApps = data ? APPS.filter(app => app.paths.some(p => data.files.some(f => f.startsWith(p)))) : APPS;
 
   document.getElementById("branch-apps").innerHTML = affectedApps.map(a => `<div class="app-item">${a.name}</div>`).join("");
-  _deployAction = { type: "dispatch", branch, apps: affectedApps };
+  _deployAction = { type: "dispatch", branch, env: "dev1", apps: affectedApps };
   document.getElementById("deploy-modal-confirm").disabled = false;
   document.getElementById("deploy-modal-confirm").textContent = "Dispatch";
 }
@@ -1393,7 +1393,11 @@ function showResults(results, statusEl, btn) {
   window._deployingNow = window._deployingNow || {};
   for (const v of succeeded) {
     const app = APPS.find(a => a.name === v.app);
-    if (app) window._deployingNow[app.workflow] = { ref: _deployAction?.branch || _deployAction?.ref || "?", since: Date.now() };
+    if (app) window._deployingNow[app.workflow] = {
+      ref:   _deployAction?.branch || _deployAction?.ref || "?",
+      env:   _deployAction?.env || (_deployAction?.type === "approve" ? _deployAction.env : "dev1"),
+      since: Date.now(),
+    };
   }
 
   let html = "";
