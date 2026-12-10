@@ -1382,11 +1382,11 @@ async function loadBranchTab() {
   const branches = await ghGet(`repos/${REPO}/branches?per_page=100`);
   const nonMain  = branches.filter(b => b.name !== "main");
 
-  // Find branches ahead of main
+  // Find branches ahead of main — just ahead_by, no file diffs yet (lazy load on select)
   const comparisons = await Promise.allSettled(
     nonMain.map(async b => {
-      const c = await ghGet(`repos/${REPO}/compare/main...${encodeURIComponent(b.name)}`);
-      return { branch: b.name, sha: b.commit.sha.slice(0,7), ahead: c.ahead_by, files: (c.files||[]).map(f=>f.filename) };
+      const c = await ghGet(`repos/${REPO}/compare/main...${encodeURIComponent(b.name)}?per_page=1`);
+      return { branch: b.name, sha: b.commit.sha.slice(0,7), ahead: c.ahead_by };
     })
   );
   const ahead = comparisons.filter(r => r.status === "fulfilled" && r.value.ahead > 0).map(r => r.value);
@@ -1404,12 +1404,25 @@ async function loadBranchTab() {
     </div>`).join("");
 }
 
-function selectBranch(branch) {
+async function selectBranch(branch) {
   document.querySelectorAll(".ref-option").forEach(el => el.classList.remove("selected"));
   document.getElementById(`branch-${branch.replace(/[^a-z0-9]/gi,'_')}`)?.classList.add("selected");
+  document.getElementById("branch-apps").innerHTML = `<span style="color:#8b949e;font-size:0.8rem">Checking changed apps…</span>`;
+  document.getElementById("deploy-modal-confirm").disabled = true;
 
-  const data = window._branchData?.[branch];
-  const affectedApps = data ? APPS.filter(app => app.paths.some(p => data.files.some(f => f.startsWith(p)))) : APPS;
+  // Fetch files now (lazy)
+  let affectedApps = APPS;
+  try {
+    const data = window._branchData?.[branch];
+    if (data && !data.files) {
+      const c = await ghGet(`repos/${REPO}/compare/main...${encodeURIComponent(branch)}`);
+      data.files = (c.files || []).map(f => f.filename);
+    }
+    const files = window._branchData?.[branch]?.files || [];
+    affectedApps = files.length
+      ? APPS.filter(app => app.paths.some(p => files.some(f => f.startsWith(p))))
+      : APPS;
+  } catch {}
 
   document.getElementById("branch-apps").innerHTML = affectedApps.map(a => `<div class="app-item">${a.name}</div>`).join("");
   _deployAction = { type: "dispatch", branch, env: "dev1", apps: affectedApps };
