@@ -67,6 +67,13 @@
     }
     .btn-promote:hover { background: #1f6feb; color: #fff; }
 
+    .btn-rebuild {
+      background: #3a1a1a;
+      color: #f85149;
+      border-color: #da3633;
+    }
+    .btn-rebuild:hover { background: #da3633; color: #fff; }
+
     .btn-sprint {
       background: #2a1a4a;
       color: #bc8cff;
@@ -397,6 +404,7 @@
 <div class="toolbar">
   <button class="btn btn-deploy" onclick="openDeployModal()">🚀 Deploy</button>
   <button class="btn btn-sprint" onclick="openSprintModal()">🏁 Start Sprint</button>
+  <button class="btn btn-rebuild" onclick="openRebuildModal()">🔨 Rebuild All</button>
   <button class="btn" onclick="load()">↻ Refresh</button>
   <button class="btn" onclick="resetToken()">🔑 Token</button>
   <span class="updated" id="last-updated">—</span>
@@ -432,6 +440,19 @@
     <button class="btn-confirm" onclick="saveToken()">Save</button>
   </div>
   <p class="token-note">Token is saved to localStorage in this browser only. To update it later, click the 🔑 Token button in the toolbar.</p>
+</div>
+
+<!-- rebuild modal -->
+<div class="modal-backdrop" id="rebuild-modal">
+  <div class="modal">
+    <h2>🔨 Rebuild Everything</h2>
+    <p id="rebuild-desc">Calculating…</p>
+    <div class="dispatch-status" id="rebuild-status"></div>
+    <div class="actions">
+      <button class="btn" onclick="closeRebuildModal()">Cancel</button>
+      <button class="btn-confirm" id="rebuild-btn" onclick="confirmRebuild()" disabled>Create Tag & Rebuild</button>
+    </div>
+  </div>
 </div>
 
 <!-- sprint modal -->
@@ -994,6 +1015,66 @@ async function load() {
   document.getElementById("last-updated").textContent =
     `Updated ${new Date().toLocaleTimeString()}`;
 }
+
+// ── rebuild modal ──
+
+let _rebuildTag = null;
+let _rebuildSha = null;
+
+async function openRebuildModal() {
+  document.getElementById("rebuild-desc").textContent = "Calculating next patch tag…";
+  document.getElementById("rebuild-status").innerHTML = "";
+  document.getElementById("rebuild-btn").disabled = true;
+  document.getElementById("rebuild-modal").classList.add("open");
+
+  try {
+    const [tagsResp, mainRef] = await Promise.all([
+      ghGet(`repos/${REPO}/tags?per_page=5`),
+      ghGet(`repos/${REPO}/git/ref/heads/main`),
+    ]);
+    _rebuildSha = mainRef.object.sha;
+
+    // Find latest non-sprint tag (patch != 0)
+    const latest = tagsResp.find(t => !t.name.match(/^v\d+\.\d+\.0$/))?.name || tagsResp[0]?.name || "v2026.1.0";
+    const m = latest.match(/^v(\d+)\.(\d+)\.(\d+)/);
+    if (!m) throw new Error(`Unexpected tag format: ${latest}`);
+
+    const year = parseInt(m[1]), sprint = parseInt(m[2]), patch = parseInt(m[3]) + 1;
+    _rebuildTag = `v${year}.${sprint}.${patch}`;
+
+    document.getElementById("rebuild-desc").innerHTML =
+      `Push tag <strong>${_rebuildTag}</strong> on HEAD of main (<code>${_rebuildSha.slice(0,7)}</code>).<br>
+       <span style="font-size:0.8rem;color:#8b949e">This triggers a full rebuild and deploy of all apps — use for emergency patching (e.g. a .NET 0-day).</span>`;
+    document.getElementById("rebuild-btn").disabled = false;
+  } catch(e) {
+    document.getElementById("rebuild-desc").textContent = `Failed: ${e.message}`;
+  }
+}
+
+function closeRebuildModal() {
+  document.getElementById("rebuild-modal").classList.remove("open");
+}
+
+async function confirmRebuild() {
+  const btn = document.getElementById("rebuild-btn");
+  const statusEl = document.getElementById("rebuild-status");
+  btn.disabled = true;
+  btn.textContent = "Creating…";
+  try {
+    await ghPost(`repos/${REPO}/git/refs`, { ref: `refs/tags/${_rebuildTag}`, sha: _rebuildSha });
+    statusEl.innerHTML = `<span class="ok">✓ Tag ${_rebuildTag} created — builds will start shortly</span>`;
+    btn.textContent = "Done";
+    setTimeout(() => closeRebuildModal(), 3000);
+  } catch(e) {
+    statusEl.innerHTML = `<span class="err">✗ ${e.message === "422" ? `Tag ${_rebuildTag} already exists` : `Failed: ${e.message}`}</span>`;
+    btn.disabled = false;
+    btn.textContent = "Create Tag & Rebuild";
+  }
+}
+
+document.getElementById("rebuild-modal").addEventListener("click", e => {
+  if (e.target === e.currentTarget) closeRebuildModal();
+});
 
 // ── sprint modal ──
 
