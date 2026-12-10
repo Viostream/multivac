@@ -1062,9 +1062,14 @@ async function confirmRebuild() {
   btn.textContent = "Creating…";
   try {
     await ghPost(`repos/${REPO}/git/refs`, { ref: `refs/tags/${_rebuildTag}`, sha: _rebuildSha });
+    // Mark all apps as deploying so spinners appear immediately
+    window._deployingNow = window._deployingNow || {};
+    for (const app of APPS) {
+      window._deployingNow[app.workflow] = { ref: _rebuildTag, env: "dev1", since: Date.now() };
+    }
     statusEl.innerHTML = `<span class="ok">✓ Tag ${_rebuildTag} created — builds will start shortly</span>`;
     btn.textContent = "Done";
-    setTimeout(() => closeRebuildModal(), 3000);
+    setTimeout(() => { closeRebuildModal(); load(); }, 3000);
   } catch(e) {
     statusEl.innerHTML = `<span class="err">✗ ${e.message === "422" ? `Tag ${_rebuildTag} already exists` : `Failed: ${e.message}`}</span>`;
     btn.disabled = false;
