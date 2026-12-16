@@ -1397,7 +1397,8 @@ async function loadBranchTab() {
 
   descEl.textContent = `Checking ${nonMain.length} branches…`;
 
-  // Fetch comparisons in parallel but render each result as it arrives
+  let found = 0;
+  // Fetch comparisons in parallel, render each result as it arrives
   await Promise.allSettled(nonMain.map(async b => {
     try {
       const c = await ghGet(`repos/${REPO}/compare/main...${encodeURIComponent(b.name)}`);
@@ -1405,14 +1406,16 @@ async function loadBranchTab() {
         const entry = { branch: b.name, sha: b.commit.sha.slice(0,7), ahead: c.ahead_by };
         ahead.push(entry);
         window._branchData[b.name] = entry;
-        // Re-render list as each result arrives
+        found++;
         renderBranchList(ahead.slice().sort((a,b) => a.branch.localeCompare(b.branch)), listEl);
-        descEl.textContent = "Select a branch to deploy to Dev:";
+        descEl.textContent = `Select a branch to deploy to Dev: (${found} found, loading…)`;
       }
     } catch {}
   }));
 
-  if (!ahead.length) { descEl.textContent = "No branches ahead of main."; return; }
+  descEl.textContent = ahead.length
+    ? `Select a branch to deploy to Dev:`
+    : "No branches ahead of main.";
 
   window._branchListCache = ahead;
   window._branchListCacheTime = now;
