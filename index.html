@@ -1208,6 +1208,7 @@ function openDeployModal() {
   document.getElementById("deploy-modal-confirm").disabled = true;
   document.getElementById("deploy-modal-confirm").textContent = "Go";
   _deployAction = null;
+  window._branchListCache = null; // force fresh branch list
   document.getElementById("deploy-modal").classList.add("open");
   switchTab("approve-dev");
 }
@@ -1379,23 +1380,35 @@ async function loadBranchTab() {
   listEl.innerHTML = "";
   appsEl.innerHTML = "";
 
+  // Cache branch list for 60s
+  const now = Date.now();
+  if (window._branchListCache && now - window._branchListCacheTime < 60_000) {
+    renderBranchList(window._branchListCache, descEl, listEl);
+    return;
+  }
+
   const branches = await ghGet(`repos/${REPO}/branches?per_page=100`);
   const nonMain  = branches.filter(b => b.name !== "main");
 
-  // Find branches ahead of main — just ahead_by, no file diffs yet (lazy load on select)
-  const comparisons = await Promise.allSettled(
-    nonMain.map(async b => {
-      const c = await ghGet(`repos/${REPO}/compare/main...${encodeURIComponent(b.name)}?per_page=1`);
-      return { branch: b.name, sha: b.commit.sha.slice(0,7), ahead: c.ahead_by };
-    })
-  );
-  const ahead = comparisons.filter(r => r.status === "fulfilled" && r.value.ahead > 0).map(r => r.value);
+  // Fetch ahead_by serially to avoid rate limits (10 branches × 1 call each)
+  const ahead = [];
+  for (const b of nonMain) {
+    try {
+      const c = await ghGet(`repos/${REPO}/compare/main...${encodeURIComponent(b.name)}`);
+      if (c.ahead_by > 0) ahead.push({ branch: b.name, sha: b.commit.sha.slice(0,7), ahead: c.ahead_by });
+    } catch {}
+  }
 
-  if (!ahead.length) { descEl.textContent = "No branches ahead of main."; return; }
-
-  window._branchData = {};
+  window._branchData = window._branchData || {};
   for (const b of ahead) window._branchData[b.branch] = b;
+  window._branchListCache = ahead;
+  window._branchListCacheTime = now;
 
+  renderBranchList(ahead, descEl, listEl);
+}
+
+function renderBranchList(ahead, descEl, listEl) {
+  if (!ahead.length) { descEl.textContent = "No branches ahead of main."; return; }
   descEl.textContent = "Select a branch to dispatch to Dev:";
   listEl.innerHTML = ahead.map(b => `
     <div class="ref-option" onclick="selectBranch('${b.branch}')" id="branch-${b.branch.replace(/[^a-z0-9]/gi,'_')}">
