@@ -1398,8 +1398,9 @@ async function loadBranchTab() {
   descEl.textContent = `Checking ${nonMain.length} branches…`;
 
   let found = 0;
-  // Fetch comparisons in parallel, render each result as it arrives
-  await Promise.allSettled(nonMain.map(async b => {
+  // Stagger requests slightly to avoid rate limiting with fine-grained PATs
+  await Promise.allSettled(nonMain.map(async (b, i) => {
+    await new Promise(r => setTimeout(r, i * 150)); // 150ms between each
     try {
       const c = await ghGet(`repos/${REPO}/compare/main...${encodeURIComponent(b.name)}`);
       if (c.ahead_by > 0) {
