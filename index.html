@@ -1378,7 +1378,7 @@ async function loadBranchTab() {
   const appsEl = document.getElementById("branch-apps");
   appsEl.innerHTML = "";
 
-  // Cache branch list for 60s
+  // Cache for 60s
   const now = Date.now();
   if (window._branchListCache && now - window._branchListCacheTime < 60_000) {
     descEl.textContent = "Select a branch to deploy to Dev:";
@@ -1390,43 +1390,23 @@ async function loadBranchTab() {
   listEl.innerHTML = "";
 
   const branches = await ghGet(`repos/${REPO}/branches?per_page=100`);
-  const nonMain  = branches.filter(b => b.name !== "main");
+  const nonMain  = branches.filter(b => b.name !== "main")
+    .map(b => ({ branch: b.name, sha: b.commit.sha.slice(0,7) }))
+    .sort((a, b) => a.branch.localeCompare(b.branch));
 
   window._branchData = window._branchData || {};
-  const ahead = [];
-
-  descEl.textContent = `Checking ${nonMain.length} branches…`;
-
-  let found = 0;
-  // Stagger requests slightly to avoid rate limiting with fine-grained PATs
-  await Promise.allSettled(nonMain.map(async (b, i) => {
-    await new Promise(r => setTimeout(r, i * 150)); // 150ms between each
-    try {
-      const c = await ghGet(`repos/${REPO}/compare/main...${encodeURIComponent(b.name)}`);
-      if (c.ahead_by > 0) {
-        const entry = { branch: b.name, sha: b.commit.sha.slice(0,7), ahead: c.ahead_by };
-        ahead.push(entry);
-        window._branchData[b.name] = entry;
-        found++;
-        renderBranchList(ahead.slice().sort((a,b) => a.branch.localeCompare(b.branch)), listEl);
-        descEl.textContent = `Select a branch to deploy to Dev: (${found} found, loading…)`;
-      }
-    } catch {}
-  }));
-
-  descEl.textContent = ahead.length
-    ? `Select a branch to deploy to Dev:`
-    : "No branches ahead of main.";
-
-  window._branchListCache = ahead;
+  window._branchListCache = nonMain;
   window._branchListCacheTime = now;
+
+  descEl.textContent = "Select a branch to deploy to Dev:";
+  renderBranchList(nonMain, listEl);
 }
 
-function renderBranchList(ahead, listEl) {
-  listEl.innerHTML = ahead.map(b => `
+function renderBranchList(branches, listEl) {
+  listEl.innerHTML = branches.map(b => `
     <div class="ref-option" onclick="selectBranch('${b.branch}')" id="branch-${b.branch.replace(/[^a-z0-9]/gi,'_')}">
       <strong>${b.branch}</strong>
-      <span style="font-size:0.75rem;color:#8b949e;margin-left:8px">${b.sha} · +${b.ahead} ahead</span>
+      <span style="font-size:0.75rem;color:#8b949e;margin-left:8px">${b.sha}</span>
     </div>`).join("");
 }
 
